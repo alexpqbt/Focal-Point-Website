@@ -15,6 +15,10 @@ const TRAIL_POINTS = 160 // points that make up each tail
 const ORBIT_RADIUS_RANGE: [number, number] = [1.25, 2.1] // x globe radius
 const ORBIT_SPEED_RANGE: [number, number] = [0.35, 1.1] // radians per second
 const HEAD_SIZE = 2 // px; size of the bright dot at the front of each trail (0 = none)
+
+const POINTER_TILT = THREE.MathUtils.degToRad(6) // max rotation toward the cursor
+const POINTER_PAN = 0.08 // max shift toward the cursor, in world units
+const POINTER_DAMPING = 5 // higher = follows the cursor faster
 // -----------------------------------------------------------------------------
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min)
@@ -200,10 +204,29 @@ export default function GlobeScene() {
     camera.position.set(0, 0.6, 6)
     camera.lookAt(0, 0, 0)
 
+    // Pointer rig: pans and tilts the whole globe slightly toward the cursor.
+    const rig = new THREE.Group()
+    scene.add(rig)
+
     // Tilted frame: everything inside spins around the tilted axis.
     const tilted = new THREE.Group()
     tilted.rotation.z = AXIS_TILT
-    scene.add(tilted)
+    rig.add(tilted)
+
+    // Cursor position in [-1, 1] on both axes (+y up); eased toward each frame.
+    const pointerTarget = new THREE.Vector2()
+    const pointer = new THREE.Vector2()
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onPointerMove = (e: PointerEvent) => {
+      if (reducedMotion.matches) return
+      pointerTarget.set(
+        (e.clientX / window.innerWidth) * 2 - 1,
+        -((e.clientY / window.innerHeight) * 2 - 1),
+      )
+    }
+    const onPointerLeave = () => pointerTarget.set(0, 0)
+    window.addEventListener('pointermove', onPointerMove)
+    document.documentElement.addEventListener('pointerleave', onPointerLeave)
 
     const globe = createWireGlobe()
     tilted.add(globe)
@@ -234,6 +257,11 @@ export default function GlobeScene() {
     renderer.setAnimationLoop(() => {
       const delta = Math.min(clock.getDelta(), 0.1)
       globe.rotation.y += GLOBE_SPIN_SPEED * delta
+
+      pointer.x = THREE.MathUtils.damp(pointer.x, pointerTarget.x, POINTER_DAMPING, delta)
+      pointer.y = THREE.MathUtils.damp(pointer.y, pointerTarget.y, POINTER_DAMPING, delta)
+      rig.rotation.set(-pointer.y * POINTER_TILT, pointer.x * POINTER_TILT, 0)
+      rig.position.set(pointer.x * POINTER_PAN, pointer.y * POINTER_PAN, 0)
       particles.forEach((p) => updateParticle(p, delta))
       background.update(delta, clock.elapsedTime)
       renderer.clear()
@@ -244,6 +272,8 @@ export default function GlobeScene() {
     return () => {
       renderer.setAnimationLoop(null)
       window.removeEventListener('resize', resize)
+      window.removeEventListener('pointermove', onPointerMove)
+      document.documentElement.removeEventListener('pointerleave', onPointerLeave)
       globe.geometry.dispose()
       ;(globe.material as THREE.Material).dispose()
       particles.forEach((p) => {
