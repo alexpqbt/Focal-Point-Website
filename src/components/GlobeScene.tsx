@@ -253,9 +253,11 @@ export default function GlobeScene() {
     resize()
     window.addEventListener('resize', resize)
 
-    const clock = new THREE.Clock()
-    renderer.setAnimationLoop(() => {
-      const delta = Math.min(clock.getDelta(), 0.1)
+    const timer = new THREE.Timer()
+    timer.connect(document) // pause timing while the tab is hidden
+    renderer.setAnimationLoop((timestamp) => {
+      timer.update(timestamp)
+      const delta = Math.min(timer.getDelta(), 0.1)
       globe.rotation.y += GLOBE_SPIN_SPEED * delta
 
       pointer.x = THREE.MathUtils.damp(pointer.x, pointerTarget.x, POINTER_DAMPING, delta)
@@ -263,7 +265,7 @@ export default function GlobeScene() {
       rig.rotation.set(-pointer.y * POINTER_TILT, pointer.x * POINTER_TILT, 0)
       rig.position.set(pointer.x * POINTER_PAN, pointer.y * POINTER_PAN, 0)
       particles.forEach((p) => updateParticle(p, delta))
-      background.update(delta, clock.elapsedTime)
+      background.update(delta, timer.getElapsed())
       renderer.clear()
       renderer.render(background.scene, background.camera)
       renderer.render(scene, camera)
@@ -271,6 +273,7 @@ export default function GlobeScene() {
 
     return () => {
       renderer.setAnimationLoop(null)
+      timer.dispose()
       window.removeEventListener('resize', resize)
       window.removeEventListener('pointermove', onPointerMove)
       document.documentElement.removeEventListener('pointerleave', onPointerLeave)
